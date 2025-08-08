@@ -1,0 +1,98 @@
+<!-- D2L WhoAmI Widget (Local Token, Inline CSS) -->
+<div id="whoami-widget" style="font-family: Arial, sans-serif; background:#fff; border:1px solid #ddd; border-radius:10px; padding:16px; display:flex; align-items:center; gap:14px;">
+  <div id="profileImageWrap" style="width:72px; height:72px; border-radius:50%; overflow:hidden; background:#f2f2f2; display:flex; align-items:center; justify-content:center; flex:0 0 72px;">
+    <span id="initials" style="font-size:22px; color:#666; font-weight:bold;">..</span>
+    <img id="profileImage" alt="Profile image" style="display:none; width:100%; height:100%; object-fit:cover;">
+  </div>
+
+  <div style="display:flex; flex-direction:column; gap:4px;">
+    <div id="nameLine" style="font-size:18px; font-weight:700; color:#222;">Loading…</div>
+    <div id="metaLine" style="font-size:13px; color:#555;"></div>
+    <div id="extraLine" style="font-size:12px; color:#777;"></div>
+  </div>
+</div>
+
+<script>
+// ========= Config-free widget utilities =========
+async function BrightspaceFetch(path, options) {
+  var token = localStorage.getItem('X-Csrf-Token');
+  var headers = Object.assign(
+    { 'X-Csrf-Token': token || '', 'Content-Type': 'application/json' },
+    (options && options.headers) || {}
+  );
+  var resp = await fetch(path, { credentials: 'include', headers: headers, method: (options && options.method) || 'GET', body: options && options.body ? options.body : undefined });
+  if (!resp.ok) {
+    var details = '';
+    try { details = await resp.text(); } catch(e){}
+    console.error('❌ Fetch error', resp.status, resp.statusText, path, details);
+    throw new Error('Fetch failed: ' + resp.status + ' ' + resp.statusText);
+  }
+  var ct = resp.headers.get('Content-Type') || '';
+  if (ct.indexOf('application/json') !== -1) return resp.json();
+  return resp;
+}
+
+function initialsFromName(first, last) {
+  var a = (first || '').trim(); var b = (last || '').trim();
+  var i1 = a ? a.charAt(0).toUpperCase() : '';
+  var i2 = b ? b.charAt(0).toUpperCase() : '';
+  return (i1 + i2) || 'U';
+}
+
+(function init() {
+  var nameLine = document.getElementById('nameLine');
+  var metaLine = document.getElementById('metaLine');
+  var extraLine = document.getElementById('extraLine');
+  var imgEl = document.getElementById('profileImage');
+  var initialsEl = document.getElementById('initials');
+
+  console.log('🟡 Loading whoami...');
+  BrightspaceFetch('/d2l/api/lp/1.43/users/whoami')
+    .then(function(you){
+      console.log('✅ whoami:', you);
+      var first = you.FirstName || '';
+      var last  = you.LastName  || '';
+      var uname = you.UniqueName || '';
+      var uid   = you.Identifier != null ? String(you.Identifier) : '';
+      var pron  = (you.Pronouns && you.Pronouns.trim()) ? you.Pronouns.trim() : '';
+
+      nameLine.textContent = first + ' ' + last + (pron ? ' (' + pron + ')' : '');
+      metaLine.textContent = (uname ? '@' + uname : '') + (uid ? '  •  ID: ' + uid : '');
+      extraLine.textContent = you.ProfileIdentifier ? 'Profile ID: ' + you.ProfileIdentifier : '';
+
+      // Show initials immediately while loading image
+      initialsEl.textContent = initialsFromName(first, last);
+
+      console.log('🟡 Loading profile (for image)…');
+      return BrightspaceFetch('/d2l/api/lp/1.43/profile/myProfile');
+    })
+    .then(function(profile){
+      console.log('✅ profile:', profile);
+      return BrightspaceFetch('/d2l/api/lp/1.43/profile/myProfile/image');
+    })
+    .then(async function(resp){
+      if (resp && resp.blob) {
+        var blob = await resp.blob();
+        if (blob && blob.size > 0) {
+          var url = URL.createObjectURL(blob);
+          var img = document.getElementById('profileImage');
+          var initials = document.getElementById('initials');
+          img.onload = function(){ initials.style.display = 'none'; };
+          img.onerror = function(){ console.warn('⚠️ Profile image failed to render; keeping initials.'); };
+          img.src = url;
+          img.style.display = 'block';
+          console.log('🖼️ Profile image loaded.');
+        } else {
+          console.warn('⚠️ No profile image blob; using initials.');
+        }
+      } else {
+        console.warn('⚠️ Unexpected image response; using initials.');
+      }
+    })
+    .catch(function(err){
+      console.error('❌ whoami widget error:', err);
+      nameLine.textContent = 'Unable to load user info';
+      metaLine.textContent = 'Check login, token, or permissions';
+    });
+})();
+</script>
